@@ -1,4 +1,4 @@
-graph2mat: Equivariant matrices meet machine learning
+graph2mat: Equivariant matrices meet machine learning (Original repo: https://github.com/BIG-MAP/graph2mat)
 ----------------------
 
 ![graph2mat_overview](https://raw.githubusercontent.com/BIG-MAP/graph2mat/main/docs/_static/images/graph2mat_overview.svg)
