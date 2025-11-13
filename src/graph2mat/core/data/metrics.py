@@ -873,3 +873,65 @@ def normalized_density_error(
         )
 
     return avg_per_config_error, stats
+
+@OrbitalMatrixMetric.from_metric_func
+def block_type_mse_sign_invariant(
+    nodes_pred, nodes_ref, edges_pred, edges_ref, log_verbose=False, **kwargs
+) -> Tuple[float, Dict[str, float]]:
+    """MSE over node/edge labels, invariant under global sign flip of the reference.
+
+    The loss is min( MSE(pred, ref), MSE(pred, -ref) ), computed jointly
+    for nodes + edges. This is appropriate when the target matrix has a
+    global ± phase ambiguity (e.g. TDM).
+    """
+
+    # --- "+" sign: standard errors ---
+    node_error_plus, edge_error_plus = get_predictions_error(
+        nodes_pred, nodes_ref, edges_pred, edges_ref
+    )
+    node_loss_plus = (node_error_plus**2).mean()
+    edge_loss_plus = (edge_error_plus**2).mean()
+    total_loss_plus = node_loss_plus + edge_loss_plus
+
+    # --- "−" sign: compare against -ref ---
+    node_error_minus, edge_error_minus = get_predictions_error(
+        nodes_pred, -nodes_ref, edges_pred, -edges_ref
+    )
+    node_loss_minus = (node_error_minus**2).mean()
+    edge_loss_minus = (edge_error_minus**2).mean()
+    total_loss_minus = node_loss_minus + edge_loss_minus
+
+    # --- Choose the better sign globally for this configuration/batch ---
+    if total_loss_plus <= total_loss_minus:
+        node_error = node_error_plus
+        edge_error = edge_error_plus
+        node_loss = node_loss_plus
+        edge_loss = edge_loss_plus
+    else:
+        node_error = node_error_minus
+        edge_error = edge_error_minus
+        node_loss = node_loss_minus
+        edge_loss = edge_loss_minus
+
+    stats = {
+        "node_rmse": node_loss ** 0.5,
+        "edge_rmse": edge_loss ** 0.5,
+    }
+
+    if log_verbose:
+        abs_node_error = abs(node_error)
+        abs_edge_error = abs(edge_error)
+
+        stats.update(
+            {
+                "node_mean": abs_node_error.mean(),
+                "edge_mean": abs_edge_error.mean(),
+                "node_std": abs_node_error.std(),
+                "edge_std": abs_edge_error.std(),
+                "node_max": abs_node_error.max(),
+                "edge_max": abs_edge_error.max(),
+            }
+        )
+
+    # Return total sign-invariant loss
+    return node_loss + edge_loss, stats
