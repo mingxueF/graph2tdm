@@ -78,8 +78,47 @@ class MatrixBlock:
         return self.operation(*args, **kwargs)
 
     def forward(self, *args, **kwargs):
+        # Helper to zero the trace of square blocks.
+        def _zero_trace_blocks(B):
+            # B can be 2D (n, n) or 3D (k, n, n). Skip non-square blocks.
+            try:
+                ndim = B.ndim
+            except Exception:
+                # If B is not an array-like, return as is.
+                return B
+
+            if ndim < 2:
+                return B
+
+            n_rows = B.shape[-2]
+            n_cols = B.shape[-1]
+            if n_rows != n_cols:
+                return B
+
+            xp = self.numpy
+
+            # Build an index for diagonal selection using the backend
+            idx = xp.arange(n_rows)
+
+            # Compute trace in a backend-agnostic way using diagonal indexing
+            if ndim == 2:
+                # B[idx, idx] works for numpy and torch (when idx is a tensor)
+                tr = xp.sum(B[idx, idx])
+                # make a copy/clone before mutating
+                B = B.clone() if hasattr(B, "clone") else B.copy()
+                B[idx, idx] -= tr / float(n_rows)
+                return B
+            elif ndim == 3:
+                # For batched blocks, select diagonals per batch: B[:, idx, idx]
+                tr = B[:, idx, idx].sum(-1)
+                B = B.clone() if hasattr(B, "clone") else B.copy()
+                # subtract tr/n from each diagonal
+                B[:, idx, idx] -= (tr / float(n_rows))[:, None]
+                return B
+
         if self.symm_transpose == False:
-            return self._compute_block(*args, **kwargs)
+            out = self._compute_block(*args, **kwargs)
+            return _zero_trace_blocks(out)
         else:
             forward = self._compute_block(*args, **kwargs)
 
@@ -95,7 +134,9 @@ class MatrixBlock:
             }
             backward = self._compute_block(*back_args, **back_kwargs)
 
-            return (forward + backward.transpose(-1, -2)) / 2
+            # swap last two axes to transpose each block whether batched (k,n,n) or (n,n)
+            averaged = (forward + self.numpy.swapaxes(backward, -1, -2)) / 2
+            return _zero_trace_blocks(averaged)
 
     def __call__(self, *args, **kwargs):
         return self.forward(*args, **kwargs)
